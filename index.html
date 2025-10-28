@@ -1,0 +1,68 @@
+<script>
+const GPT_API = "/api/gpt";
+const TTS_API = "/api/tts";
+let recognition;
+let current = 0;
+let running = false;
+
+const QUESTIONS = [
+  "Chào bạn, hôm nay bạn thế nào?",
+  "Tôi thấy bạn thường đến họp hơi trễ vài phút, bạn nghĩ sao về điều này?",
+  "Tôi thấy bạn hoàn thành công việc rất tốt, bạn cảm nhận sao?",
+  "Cảm ơn bạn vì cuộc trao đổi hôm nay!"
+];
+
+function delay(ms){ return new Promise(r=>setTimeout(r,ms)); }
+
+async function speak(text, emotion="binh_thuong"){
+  try{
+    const res = await fetch(TTS_API,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text,emotion})});
+    const data = await res.json();
+    if(!data.url) return;
+    const audio = new Audio(data.url);
+    await new Promise(r=>{audio.onended=r;audio.play();});
+  }catch(e){ console.error("speak error", e); }
+}
+
+async function askNext(){
+  if(current < QUESTIONS.length){
+    await speak(QUESTIONS[current]);
+    recognition.start();
+  }else{
+    await speak("Rất vui được nói chuyện với bạn hôm nay, chúc bạn làm việc thật tốt nhé!");
+    running = false;
+  }
+}
+
+function initSpeech(){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const rec = new SR();
+  rec.lang = "vi-VN";
+  rec.interimResults = false;
+  rec.maxAlternatives = 1;
+
+  rec.onresult = async e => {
+    const userText = e.results[0][0].transcript.trim();
+    const resp = await fetch(GPT_API, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: userText })
+    });
+    const data = await resp.json();
+    await speak(data.reply, data.emotion);
+    current++;
+    await delay(1000);
+    if(data.emotion === "tam_biet") return;
+    askNext();
+  };
+  return rec;
+}
+
+document.getElementById("startBtn").onclick = async ()=>{
+  if(running) return;
+  running = true;
+  recognition = initSpeech();
+  await speak("Xin chào, tôi là Mỹ Tiên, phụ trách nhân sự. Rất vui được gặp bạn hôm nay!");
+  askNext();
+};
+</script>
